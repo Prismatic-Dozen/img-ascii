@@ -1,0 +1,93 @@
+import base64
+import io
+import json
+import sys
+import threading
+import unittest
+import urllib.request
+from pathlib import Path
+
+SRC_DIR = str(Path(__file__).resolve().parent.parent / "src")
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
+
+from PIL import Image
+
+from img_ascii.server import create_server
+
+
+class TestAsciiWebServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = create_server("127.0.0.1", 0)
+        cls.port = cls.server.server_address[1]
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def test_get_index_returns_html_with_loader_and_colors(self):
+        with self.opener.open(f"http://127.0.0.1:{self.port}/") as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+        self.assertIn("#4a5b6c", html)
+        self.assertIn("#d4e4f7", html)
+        self.assertIn("spinner", html)
+        self.assertIn("gear-btn", html)
+        self.assertIn("modal-backdrop", html)
+        self.assertIn("/api/render", html)
+
+    def test_post_render_returns_ascii_lines_and_wish(self):
+        img = Image.new("RGB", (40, 20), (80, 140, 210))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/render",
+            data=json.dumps({
+                "image_base64": b64,
+                "width": 30,
+                "color": True,
+                "recipient": "Alice",
+                "sender": "Bob",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.opener.open(req) as resp:
+            self.assertEqual(resp.status, 200)
+            data = json.loads(resp.read().decode("utf-8"))
+
+        self.assertIn("lines", data)
+        self.assertGreater(len(data["lines"]), 0)
+        self.assertEqual(len(data["lines"][0]), 30)
+        self.assertIsNotNone(data["colorRows"])
+        self.assertIn("Dear Alice,", data["wish"])
+        self.assertIn("With warm wishes, Bob", data["wish"])
+
+    def test_post_render_with_use_default_renders_default_image(self):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/render",
+            data=json.dumps({
+                "use_default": True,
+                "width": 60,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.opener.open(req) as resp:
+            self.assertEqual(resp.status, 200)
+            data = json.loads(resp.read().decode("utf-8"))
+
+        self.assertIn("lines", data)
+        self.assertGreater(len(data["lines"]), 0)
+        self.assertEqual(len(data["lines"][0]), 60)
+
+
+if __name__ == "__main__":
+    unittest.main()

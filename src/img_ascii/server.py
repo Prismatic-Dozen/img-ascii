@@ -1,0 +1,187 @@
+"""Dynamic web server for uploading images and rendering animated Christmas ASCII art."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import html
+import io
+import json
+import os
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from .core import (
+    DEFAULT_WEB_BG,
+    DEFAULT_WEB_FG,
+    DEFAULT_WISH,
+    format_christmas_wish,
+    image_to_ascii,
+    prepare_pixel_data,
+)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+DEFAULT_IMAGE_PATH = STATIC_DIR / "default.png"
+
+
+def load_index_html() -> str:
+    """Load the web UI template and inject default theme colors and wish."""
+    template = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    return (
+        template.replace("{{DEFAULT_WEB_BG}}", DEFAULT_WEB_BG)
+        .replace("{{DEFAULT_WEB_FG}}", DEFAULT_WEB_FG)
+        .replace("{{DEFAULT_WEB_FG_JSON}}", json.dumps(DEFAULT_WEB_FG))
+        .replace("{{DEFAULT_WISH_ATTR}}", html.escape(DEFAULT_WISH, quote=True))
+    )
+
+
+def decode_base64_image(data_url: str) -> Image.Image:
+    """Decode a base64 string or data URL into a PIL Image."""
+    raw = data_url.split(",", 1)[1] if "," in data_url else data_url
+    image_bytes = base64.b64decode(raw)
+    with Image.open(io.BytesIO(image_bytes)) as opened:
+        return opened.copy()
+
+
+def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Process a JSON render request and return ASCII lines, optional color rows, and wish."""
+    image_b64 = payload.get("image_base64")
+    use_default = bool(payload.get("use_default", False))
+
+    if image_b64 and isinstance(image_b64, str):
+        image = decode_base64_image(image_b64)
+    elif use_default and DEFAULT_IMAGE_PATH.is_file():
+        with Image.open(DEFAULT_IMAGE_PATH) as opened:
+            image = opened.copy()
+    else:
+        raise ValueError("Missing 'image_base64' image data.")
+
+    width = max(20, min(int(payload.get("width", 220)), 320))
+    ramp_name = str(payload.get("ramp", "detailed"))
+    invert = bool(payload.get("invert", False))
+    color = bool(payload.get("color", False))
+    wish = str(payload.get("wish") or DEFAULT_WISH)
+    recipient = payload.get("recipient") or None
+    sender = payload.get("sender") or None
+
+    ascii_text = image_to_ascii(
+        image=image,
+        width=width,
+        aspect_ratio=0.55,
+        ramp_name=ramp_name,
+        invert=invert,
+        color=False,
+        contrast=1.25,
+    )
+    lines = ascii_text.splitlines()
+
+    color_rows = None
+    if color:
+        _, w, h, rgb_pixels, _ = prepare_pixel_data(
+            image=image,
+            width=width,
+            aspect_ratio=0.55,
+            ramp_name=ramp_name,
+            contrast=1.25,
+        )
+        color_rows = [
+            [
+                f"rgb({rgb_pixels[y * w + x][0]},{rgb_pixels[y * w + x][1]},{rgb_pixels[y * w + x][2]})"
+                for x in range(w)
+            ]
+            for y in range(h)
+        ]
+
+    wish_text = format_christmas_wish(
+        wish=wish,
+        recipient=recipient,
+        sender=sender,
+        width=min(width, 90),
+        color=False,
+        border=True,
+    )
+
+    return {
+        "lines": lines,
+        "colorRows": color_rows,
+        "wish": wish_text,
+    }
+
+
+class AsciiWebHandler(BaseHTTPRequestHandler):
+    """HTTP request handler for the Christmas ASCII web app."""
+
+    def _send_json(self, status: int, data: dict[str, Any]) -> None:
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        if self.path in {"/", "/index.html"}:
+            body = load_index_html().encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if self.path == "/health":
+            self._send_json(HTTPStatus.OK, {"status": "ok"})
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+
+    def do_POST(self) -> None:
+        if self.path != "/api/render":
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_body = self.rfile.read(length)
+            payload = json.loads(raw_body.decode("utf-8"))
+            result = render_payload(payload)
+            self._send_json(HTTPStatus.OK, result)
+        except Exception as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Keep server logs concise."""
+        print(f"[server] {self.address_string()} - {format % args}")
+
+
+def create_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
+    """Create and return the ThreadingHTTPServer instance."""
+    return ThreadingHTTPServer((host, port), AsciiWebHandler)
+
+
+def main() -> int:
+    default_port = int(os.environ.get("PORT", "8000"))
+    default_host = os.environ.get("HOST", "0.0.0.0" if "PORT" in os.environ else "127.0.0.1")
+
+    parser = argparse.ArgumentParser(description="Start the dynamic Christmas ASCII web server.")
+    parser.add_argument("--host", default=default_host, help=f"Host to bind (default: {default_host}).")
+    parser.add_argument("--port", type=int, default=default_port, help=f"Port to listen on (default: {default_port}).")
+    args = parser.parse_args()
+
+    server = create_server(args.host, args.port)
+    print(f"Christmas ASCII server running at http://{args.host}:{args.port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down server...")
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
