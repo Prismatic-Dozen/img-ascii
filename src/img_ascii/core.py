@@ -76,7 +76,8 @@ def prepare_pixel_data(
         raise ValueError("contrast must be positive")
 
     ramp = ASCII_RAMPS[ramp_name]
-    resized = resize_for_ascii(image, width=width, aspect_ratio=aspect_ratio)
+    oriented = ImageOps.exif_transpose(image)
+    resized = resize_for_ascii(oriented, width=width, aspect_ratio=aspect_ratio)
     rgb_image = resized.convert("RGB")
     gray_image = resized.convert("L").filter(
         ImageFilter.UnsharpMask(radius=1.2, percent=140, threshold=2)
@@ -185,7 +186,7 @@ def format_christmas_wish(
         out.append(f"{ANSI_RED}|{ANSI_GOLD}{header}{ANSI_RED}|{ANSI_RESET}")
         out.append(f"{ANSI_RED}|{ANSI_GREEN}{'-' * box_width}{ANSI_RED}|{ANSI_RESET}")
         for line in body_lines:
-            padded = f" {line}".ljust(box_width)
+            padded = line.center(box_width)
             out.append(f"{ANSI_RED}|{ANSI_WHITE}{padded}{ANSI_RED}|{ANSI_RESET}")
         out.append(f"{ANSI_RED}|{ANSI_GREEN}{footer}{ANSI_RED}|{ANSI_RESET}")
         out.append(f"{ANSI_RED}+{horiz}+{ANSI_RESET}")
@@ -194,7 +195,7 @@ def format_christmas_wish(
         out.append(f"|{header}|")
         out.append(f"|{'-' * box_width}|")
         for line in body_lines:
-            padded = f" {line}".ljust(box_width)
+            padded = line.center(box_width)
             out.append(f"|{padded}|")
         out.append(f"|{footer}|")
         out.append(f"+{horiz}+")

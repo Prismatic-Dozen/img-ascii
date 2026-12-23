@@ -90,6 +90,20 @@ class TestAsciiWebServer(unittest.TestCase):
         self.assertIsNotNone(data["colorRows"])
         self.assertEqual(len(data["colorRows"]), len(data["lines"]))
 
+    def test_post_render_invalid_image_returns_friendly_400(self):
+        bad_b64 = "data:image/png;base64," + base64.b64encode(b"not-an-image").decode("ascii")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/render",
+            data=json.dumps({"image_base64": bad_b64}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.opener.open(req)
+        self.assertEqual(ctx.exception.code, 400)
+        err_body = json.loads(ctx.exception.read().decode("utf-8"))
+        self.assertIn("Unsupported or corrupted image file", err_body["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

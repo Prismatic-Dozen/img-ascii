@@ -205,6 +205,14 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+    #generate-btn {
+      background: #c92a2a;
+      color: #fff5f5;
+      box-shadow: 0 4px 12px rgba(201, 42, 42, 0.35);
+    }
+    #generate-btn:hover:not(:disabled) {
+      background: #e03131;
+    }
     .loader-wrap {
       display: none;
       flex-direction: column;
@@ -468,19 +476,46 @@
       });
 
       function handleFile(file) {
-        if (!file || !file.type.startsWith("image/")) {
-          errorMsg.textContent = "Please select a valid image file.";
+        const isImageExt = /\.(png|jpe?g|webp|gif|bmp|avif|ico|svg)$/i.test(file ? file.name : "");
+        if (!file || (!file.type.startsWith("image/") && !isImageExt)) {
+          errorMsg.textContent = "Please select a valid image file (JPG, PNG, WEBP, GIF, or BMP).";
           return;
         }
         errorMsg.textContent = "";
         fileLabel.textContent = "Selected: " + file.name;
-        const reader = new FileReader();
-        reader.onload = function (e) {
-          selectedDataUrl = e.target.result;
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function () {
+          URL.revokeObjectURL(objectUrl);
+          if (!img.naturalWidth || !img.naturalHeight) {
+            errorMsg.textContent = "Could not read image dimensions. Please try a JPG or PNG file.";
+            return;
+          }
+          const maxDim = 900;
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+          const tmp = document.createElement("canvas");
+          tmp.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          tmp.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const tctx = tmp.getContext("2d");
+          tctx.drawImage(img, 0, 0, tmp.width, tmp.height);
+          selectedDataUrl = tmp.toDataURL("image/jpeg", 0.85);
           generateBtn.disabled = false;
           processImage();
         };
-        reader.readAsDataURL(file);
+        img.onerror = function () {
+          URL.revokeObjectURL(objectUrl);
+          const reader = new FileReader();
+          reader.onload = function (e) {
+            selectedDataUrl = e.target.result;
+            generateBtn.disabled = false;
+            processImage();
+          };
+          reader.onerror = function () {
+            errorMsg.textContent = "Could not read the selected image.";
+          };
+          reader.readAsDataURL(file);
+        };
+        img.src = objectUrl;
       }
 
       dropZone.addEventListener("click", () => fileInput.click());
@@ -502,6 +537,7 @@
 
       async function processImage() {
         errorMsg.textContent = "";
+        modalBackdrop.classList.remove("open");
         resultCard.classList.remove("active");
         loader.classList.add("active");
         generateBtn.disabled = true;
@@ -542,6 +578,7 @@
           fitCanvasToViewport();
         } catch (err) {
           errorMsg.textContent = err.message;
+          openFormModal();
         } finally {
           loader.classList.remove("active");
           generateBtn.disabled = false;

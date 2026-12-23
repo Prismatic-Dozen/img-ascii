@@ -13,14 +13,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .core import (
     DEFAULT_WEB_BG,
     DEFAULT_WEB_FG,
     DEFAULT_WISH,
     format_christmas_wish,
-    image_to_ascii,
+    pixel_to_ascii_char,
     prepare_pixel_data,
 )
 
@@ -40,11 +40,23 @@ def load_index_html() -> str:
 
 
 def decode_base64_image(data_url: str) -> Image.Image:
-    """Decode a base64 string or data URL into a PIL Image."""
+    """Decode a base64 string or data URL into an EXIF-oriented PIL Image."""
     raw = data_url.split(",", 1)[1] if "," in data_url else data_url
+    raw = "".join(raw.split())
+    padding = (-len(raw)) % 4
+    if padding:
+        raw += "=" * padding
     image_bytes = base64.b64decode(raw)
-    with Image.open(io.BytesIO(image_bytes)) as opened:
-        return opened.copy()
+    buf = io.BytesIO(image_bytes)
+    buf.seek(0)
+    try:
+        with Image.open(buf) as opened:
+            opened.load()
+            return ImageOps.exif_transpose(opened).copy()
+    except UnidentifiedImageError as exc:
+        raise ValueError(
+            "Unsupported or corrupted image file. Please upload a valid JPG, PNG, WEBP, GIF, or BMP image."
+        ) from exc
 
 
 def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -61,25 +73,22 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
     if image_b64 and isinstance(image_b64, str):
         image = decode_base64_image(image_b64)
-        ascii_text = image_to_ascii(
+        ramp, w, h, rgb_pixels, gray_pixels = prepare_pixel_data(
             image=image,
             width=width,
             aspect_ratio=0.55,
             ramp_name=ramp_name,
-            invert=invert,
-            color=False,
             contrast=1.25,
         )
-        lines = ascii_text.splitlines()
+        lines = [
+            "".join(
+                pixel_to_ascii_char(gray_pixels[y * w + x], ramp, invert=invert)
+                for x in range(w)
+            )
+            for y in range(h)
+        ]
         color_rows = None
         if color:
-            _, w, h, rgb_pixels, _ = prepare_pixel_data(
-                image=image,
-                width=width,
-                aspect_ratio=0.55,
-                ramp_name=ramp_name,
-                contrast=1.25,
-            )
             color_rows = [
                 [
                     f"rgb({rgb_pixels[y * w + x][0]},{rgb_pixels[y * w + x][1]},{rgb_pixels[y * w + x][2]})"
