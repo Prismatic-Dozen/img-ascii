@@ -1,7 +1,12 @@
-primary_region = 'sin'
+# fly.toml app configuration file generated for img-ascii on 2026-12-23T07:18:40Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'img-ascii'
+primary_region = 'iad'
 
 [build]
-
 [env]
   PORT = '8080'
 
