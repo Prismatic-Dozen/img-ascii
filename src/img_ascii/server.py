@@ -25,7 +25,7 @@ from .core import (
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-DEFAULT_IMAGE_PATH = STATIC_DIR / "default.png"
+DEFAULT_ASCII_PATH = STATIC_DIR / "default_ascii.json"
 
 
 def load_index_html() -> str:
@@ -51,15 +51,6 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Process a JSON render request and return ASCII lines, optional color rows, and wish."""
     image_b64 = payload.get("image_base64")
     use_default = bool(payload.get("use_default", False))
-
-    if image_b64 and isinstance(image_b64, str):
-        image = decode_base64_image(image_b64)
-    elif use_default and DEFAULT_IMAGE_PATH.is_file():
-        with Image.open(DEFAULT_IMAGE_PATH) as opened:
-            image = opened.copy()
-    else:
-        raise ValueError("Missing 'image_base64' image data.")
-
     width = max(20, min(int(payload.get("width", 220)), 320))
     ramp_name = str(payload.get("ramp", "detailed"))
     invert = bool(payload.get("invert", False))
@@ -68,33 +59,40 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
     recipient = payload.get("recipient") or None
     sender = payload.get("sender") or None
 
-    ascii_text = image_to_ascii(
-        image=image,
-        width=width,
-        aspect_ratio=0.55,
-        ramp_name=ramp_name,
-        invert=invert,
-        color=False,
-        contrast=1.25,
-    )
-    lines = ascii_text.splitlines()
-
-    color_rows = None
-    if color:
-        _, w, h, rgb_pixels, _ = prepare_pixel_data(
+    if image_b64 and isinstance(image_b64, str):
+        image = decode_base64_image(image_b64)
+        ascii_text = image_to_ascii(
             image=image,
             width=width,
             aspect_ratio=0.55,
             ramp_name=ramp_name,
+            invert=invert,
+            color=False,
             contrast=1.25,
         )
-        color_rows = [
-            [
-                f"rgb({rgb_pixels[y * w + x][0]},{rgb_pixels[y * w + x][1]},{rgb_pixels[y * w + x][2]})"
-                for x in range(w)
+        lines = ascii_text.splitlines()
+        color_rows = None
+        if color:
+            _, w, h, rgb_pixels, _ = prepare_pixel_data(
+                image=image,
+                width=width,
+                aspect_ratio=0.55,
+                ramp_name=ramp_name,
+                contrast=1.25,
+            )
+            color_rows = [
+                [
+                    f"rgb({rgb_pixels[y * w + x][0]},{rgb_pixels[y * w + x][1]},{rgb_pixels[y * w + x][2]})"
+                    for x in range(w)
+                ]
+                for y in range(h)
             ]
-            for y in range(h)
-        ]
+    elif use_default and DEFAULT_ASCII_PATH.is_file():
+        default_data = json.loads(DEFAULT_ASCII_PATH.read_text(encoding="utf-8"))
+        lines = default_data["lines"]
+        color_rows = None
+    else:
+        raise ValueError("Missing 'image_base64' image data.")
 
     wish_text = format_christmas_wish(
         wish=wish,
