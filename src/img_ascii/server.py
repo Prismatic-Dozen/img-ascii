@@ -54,7 +54,7 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
     width = max(20, min(int(payload.get("width", 220)), 320))
     ramp_name = str(payload.get("ramp", "detailed"))
     invert = bool(payload.get("invert", False))
-    color = bool(payload.get("color", False))
+    color = bool(payload.get("color", True))
     wish = str(payload.get("wish") or DEFAULT_WISH)
     recipient = payload.get("recipient") or None
     sender = payload.get("sender") or None
@@ -90,7 +90,7 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
     elif use_default and DEFAULT_ASCII_PATH.is_file():
         default_data = json.loads(DEFAULT_ASCII_PATH.read_text(encoding="utf-8"))
         lines = default_data["lines"]
-        color_rows = None
+        color_rows = default_data.get("colorRows") if color else None
     else:
         raise ValueError("Missing 'image_base64' image data.")
 
@@ -98,7 +98,7 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
         wish=wish,
         recipient=recipient,
         sender=sender,
-        width=min(width, 90),
+        width=min(width, 46),
         color=False,
         border=True,
     )
