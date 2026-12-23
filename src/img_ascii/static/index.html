@@ -308,16 +308,6 @@
       display: block;
       flex-shrink: 0;
     }
-    .wish {
-      margin: 0.65rem 0 0 0;
-      color: var(--fg-color);
-      font-family: inherit;
-      font-size: clamp(7px, 2.5vw, 13px);
-      line-height: 1.25;
-      white-space: pre;
-      max-width: 100%;
-      text-align: center;
-    }
     .card-actions {
       align-self: flex-end;
       display: flex;
@@ -383,10 +373,6 @@
         border-radius: 10px;
         max-width: calc(100vw - 0.8rem);
         max-height: calc(100dvh - 0.8rem);
-      }
-      .wish {
-        margin-top: 0.45rem;
-        font-size: clamp(6px, 2.5vw, 11px);
       }
     }
   </style>
@@ -468,7 +454,6 @@
         <div id="export-status">Exporting...</div>
       </div>
       <canvas id="ascii-canvas" aria-label="Christmas ASCII Art"></canvas>
-      <pre class="wish" id="wish-output"></pre>
       <div class="card-actions">
         <button class="capture-btn" id="capture-png-btn" type="button" title="Download card as PNG">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -510,7 +495,6 @@
       const resultCard = document.getElementById("result-card");
       const errorMsg = document.getElementById("error-msg");
       const canvas = document.getElementById("ascii-canvas");
-      const wishOutput = document.getElementById("wish-output");
       const formPanel = document.getElementById("form-panel");
       const modalBackdrop = document.getElementById("modal-backdrop");
       const gearBtn = document.getElementById("gear-btn");
@@ -537,11 +521,10 @@
         const vw = document.documentElement.clientWidth || window.innerWidth;
         const vh = document.documentElement.clientHeight || window.innerHeight;
         const isMobile = vw <= 640;
-        const wishH = wishOutput.offsetHeight || 70;
         const padX = isMobile ? 28 : 64;
-        const padY = isMobile ? 42 : 72;
+        const padY = isMobile ? 96 : 112;
         const availW = Math.max(120, vw - padX);
-        const availH = Math.max(120, vh - wishH - padY - 64);
+        const availH = Math.max(120, vh - padY);
         const scale = Math.min(availW / lastLogicalW, availH / lastLogicalH);
         const targetW = Math.max(1, Math.floor(lastLogicalW * scale));
         const targetH = Math.max(1, Math.floor(lastLogicalH * scale));
@@ -631,17 +614,11 @@
         const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
         const drawArtW = Math.round(artW * scale);
         const drawArtH = Math.round(artH * scale);
-
-        const wishLines = (wishOutput.textContent || "").split("\n");
-        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
-        const wishLineH = Math.round(wishFontSize * 1.28);
         const pad = Math.max(16, Math.round(drawArtW * 0.025));
-        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
-        const wishBlockH = wishLines.length * wishLineH;
 
         const out = document.createElement("canvas");
         out.width = drawArtW + pad * 2;
-        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        out.height = drawArtH + pad * 2;
         const octx = out.getContext("2d");
 
         octx.fillStyle = "#3c4b5a";
@@ -652,15 +629,6 @@
         octx.strokeRect(1, 1, out.width - 2, out.height - 2);
 
         octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
-
-        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
-        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
-        octx.textAlign = "center";
-        octx.textBaseline = "top";
-        const startY = pad + drawArtH + wishTopGap;
-        for (let i = 0; i < wishLines.length; i++) {
-          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
-        }
         return out;
       }
 
@@ -762,17 +730,11 @@
         const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
         const drawArtW = Math.round(artW * scale);
         const drawArtH = Math.round(artH * scale);
-
-        const wishLines = (wishOutput.textContent || "").split("\n");
-        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
-        const wishLineH = Math.round(wishFontSize * 1.28);
         const pad = Math.max(16, Math.round(drawArtW * 0.025));
-        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
-        const wishBlockH = wishLines.length * wishLineH;
 
         const out = document.createElement("canvas");
         out.width = drawArtW + pad * 2;
-        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        out.height = drawArtH + pad * 2;
         const octx = out.getContext("2d");
 
         octx.fillStyle = "#3c4b5a";
@@ -783,15 +745,6 @@
         octx.strokeRect(1, 1, out.width - 2, out.height - 2);
 
         octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
-
-        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
-        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
-        octx.textAlign = "center";
-        octx.textBaseline = "top";
-        const startY = pad + drawArtH + wishTopGap;
-        for (let i = 0; i < wishLines.length; i++) {
-          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
-        }
         return out;
       }
 
@@ -912,17 +865,11 @@
         const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
         const drawArtW = Math.round(artW * scale);
         const drawArtH = Math.round(artH * scale);
-
-        const wishLines = (wishOutput.textContent || "").split("\n");
-        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
-        const wishLineH = Math.round(wishFontSize * 1.28);
         const pad = Math.max(16, Math.round(drawArtW * 0.025));
-        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
-        const wishBlockH = wishLines.length * wishLineH;
 
         const out = document.createElement("canvas");
         out.width = drawArtW + pad * 2;
-        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        out.height = drawArtH + pad * 2;
         const octx = out.getContext("2d");
 
         octx.fillStyle = "#3c4b5a";
@@ -933,15 +880,6 @@
         octx.strokeRect(1, 1, out.width - 2, out.height - 2);
 
         octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
-
-        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
-        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
-        octx.textAlign = "center";
-        octx.textBaseline = "top";
-        const startY = pad + drawArtH + wishTopGap;
-        for (let i = 0; i < wishLines.length; i++) {
-          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
-        }
         return out;
       }
 
@@ -1041,17 +979,11 @@
         const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
         const drawArtW = Math.round(artW * scale);
         const drawArtH = Math.round(artH * scale);
-
-        const wishLines = (wishOutput.textContent || "").split("\n");
-        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
-        const wishLineH = Math.round(wishFontSize * 1.28);
         const pad = Math.max(16, Math.round(drawArtW * 0.025));
-        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
-        const wishBlockH = wishLines.length * wishLineH;
 
         const out = document.createElement("canvas");
         out.width = drawArtW + pad * 2;
-        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        out.height = drawArtH + pad * 2;
         const octx = out.getContext("2d");
 
         octx.fillStyle = "#3c4b5a";
@@ -1062,15 +994,6 @@
         octx.strokeRect(1, 1, out.width - 2, out.height - 2);
 
         octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
-
-        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
-        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
-        octx.textAlign = "center";
-        octx.textBaseline = "top";
-        const startY = pad + drawArtH + wishTopGap;
-        for (let i = 0; i < wishLines.length; i++) {
-          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
-        }
         return out;
       }
 
@@ -1250,7 +1173,6 @@
           cameraBtn.classList.add("active");
           flipCamBtn.classList.add("visible");
 
-          wishOutput.textContent = buildClientWishText();
           loader.classList.remove("active");
           resultCard.classList.add("active");
           collapseFormToGear();
@@ -1278,7 +1200,7 @@
         const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
 
         const fontSize = 11;
-        const fontSpec = fontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        const fontSpec = '600 ' + fontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
         ctx.font = fontSpec;
         const charW = Math.max(6, ctx.measureText("M").width);
         const lineH = charW / 0.55;
@@ -1367,7 +1289,10 @@
               if (ch === " ") continue;
 
               if (useColor) {
-                ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
+                const br = Math.min(255, Math.round(Math.pow(r / 255, 0.78) * 255 * 1.15));
+                const bg = Math.min(255, Math.round(Math.pow(g / 255, 0.78) * 255 * 1.15));
+                const bb = Math.min(255, Math.round(Math.pow(b / 255, 0.78) * 255 * 1.15));
+                ctx.fillStyle = "rgb(" + br + "," + bg + "," + bb + ")";
               }
               const jitterX = animate ? Math.sin(t + idx * 0.37) * 0.45 : 0;
               const jitterY = animate ? Math.cos(t + idx * 0.53) * 0.45 : 0;
@@ -1417,7 +1342,6 @@
             throw new Error(data.error || "Failed to process image.");
           }
 
-          wishOutput.textContent = data.wish;
           resultCard.classList.add("active");
           collapseFormToGear();
           renderAsciiCanvas(data.lines, data.colorRows, document.getElementById("animate-input").checked);
@@ -1436,7 +1360,7 @@
         const rows = lines.length;
         const cols = rows > 0 ? lines[0].length : 0;
         const fontSize = 11;
-        const fontSpec = fontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        const fontSpec = '600 ' + fontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
         ctx.font = fontSpec;
 
         const charW = Math.max(6, ctx.measureText("M").width);
@@ -1523,17 +1447,11 @@
         const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
         const drawArtW = Math.round(artW * scale);
         const drawArtH = Math.round(artH * scale);
-
-        const wishLines = (wishOutput.textContent || "").split("\n");
-        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
-        const wishLineH = Math.round(wishFontSize * 1.28);
         const pad = Math.max(16, Math.round(drawArtW * 0.025));
-        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
-        const wishBlockH = wishLines.length * wishLineH;
 
         const out = document.createElement("canvas");
         out.width = drawArtW + pad * 2;
-        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        out.height = drawArtH + pad * 2;
         const octx = out.getContext("2d");
 
         octx.fillStyle = "#3c4b5a";
@@ -1544,15 +1462,6 @@
         octx.strokeRect(1, 1, out.width - 2, out.height - 2);
 
         octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
-
-        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
-        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
-        octx.textAlign = "center";
-        octx.textBaseline = "top";
-        const startY = pad + drawArtH + wishTopGap;
-        for (let i = 0; i < wishLines.length; i++) {
-          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
-        }
         return out;
       }
 

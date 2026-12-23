@@ -60,6 +60,14 @@ def decode_base64_image(data_url: str) -> Image.Image:
         ) from exc
 
 
+def _brighten_rgb(r: int, g: int, b: int) -> str:
+    """Lift gamma and brightness so thin ASCII glyphs stay vivid on dark slate."""
+    br = min(255, int((r / 255.0) ** 0.78 * 255.0 * 1.15))
+    bg = min(255, int((g / 255.0) ** 0.78 * 255.0 * 1.15))
+    bb = min(255, int((b / 255.0) ** 0.78 * 255.0 * 1.15))
+    return f"rgb({br},{bg},{bb})"
+
+
 def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Process a JSON render request and return ASCII lines, optional color rows, and wish."""
     image_b64 = payload.get("image_base64")
@@ -92,7 +100,7 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
         if color:
             color_rows = [
                 [
-                    f"rgb({rgb_pixels[y * w + x][0]},{rgb_pixels[y * w + x][1]},{rgb_pixels[y * w + x][2]})"
+                    _brighten_rgb(*rgb_pixels[y * w + x])
                     for x in range(w)
                 ]
                 for y in range(h)
