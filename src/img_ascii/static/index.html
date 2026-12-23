@@ -213,6 +213,34 @@
     #generate-btn:hover:not(:disabled) {
       background: #e03131;
     }
+    #camera-btn {
+      background: #2b8a3e;
+      color: #ebfbee;
+      box-shadow: 0 4px 12px rgba(43, 138, 62, 0.35);
+    }
+    #camera-btn:hover:not(:disabled) {
+      background: #37b24d;
+    }
+    #camera-btn.active {
+      background: #e67700;
+      color: #fff9db;
+    }
+    #flip-cam-btn {
+      display: none;
+      background: rgba(212, 228, 247, 0.16);
+      color: var(--fg-color);
+      border: 1px solid var(--border-color);
+    }
+    #flip-cam-btn.visible {
+      display: inline-block;
+    }
+    .actions {
+      margin-top: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+    }
     .loader-wrap {
       display: none;
       flex-direction: column;
@@ -238,6 +266,7 @@
       to { transform: rotate(360deg); }
     }
     .result-card {
+      position: relative;
       display: none;
       background: rgba(52, 66, 80, 0.86);
       backdrop-filter: blur(4px);
@@ -252,6 +281,25 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
+    }
+    .export-overlay {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: rgba(30, 40, 50, 0.72);
+      backdrop-filter: blur(3px);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.65rem;
+      text-align: center;
+      padding: 1rem;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .export-overlay.active {
+      display: flex;
     }
     .result-card.active {
       display: flex;
@@ -269,6 +317,29 @@
       white-space: pre;
       max-width: 100%;
       text-align: center;
+    }
+    .card-actions {
+      align-self: flex-end;
+      display: flex;
+      gap: 0.45rem;
+      margin-top: 0.55rem;
+    }
+    .capture-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: rgba(212, 228, 247, 0.14);
+      color: var(--fg-color);
+      border: 1px solid var(--border-color);
+      border-radius: 7px;
+      padding: 0.38rem 0.7rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s;
+    }
+    .capture-btn:hover:not(:disabled) {
+      background: rgba(212, 228, 247, 0.24);
     }
     .error-msg {
       color: #ffb4b4;
@@ -379,6 +450,8 @@
 
         <div class="actions">
           <button id="generate-btn" type="button">Generate ASCII Art</button>
+          <button id="camera-btn" type="button">Live Camera</button>
+          <button id="flip-cam-btn" type="button">Flip Camera</button>
         </div>
         <div class="error-msg" id="error-msg"></div>
       </section>
@@ -390,8 +463,30 @@
     </div>
 
     <main class="result-card" id="result-card">
+      <div class="export-overlay" id="export-overlay" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <div id="export-status">Exporting...</div>
+      </div>
       <canvas id="ascii-canvas" aria-label="Christmas ASCII Art"></canvas>
       <pre class="wish" id="wish-output"></pre>
+      <div class="card-actions">
+        <button class="capture-btn" id="capture-png-btn" type="button" title="Download card as PNG">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+          <span>PNG</span>
+        </button>
+        <button class="capture-btn" id="capture-gif-btn" type="button" title="Export animated card as GIF">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
+            <line x1="7" y1="2" x2="7" y2="22"></line>
+            <line x1="17" y1="2" x2="17" y2="22"></line>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+          </svg>
+          <span id="gif-btn-label">GIF</span>
+        </button>
+      </div>
     </main>
 
     <footer class="footer">
@@ -409,6 +504,8 @@
       const fileInput = document.getElementById("file-input");
       const fileLabel = document.getElementById("file-label");
       const generateBtn = document.getElementById("generate-btn");
+      const cameraBtn = document.getElementById("camera-btn");
+      const flipCamBtn = document.getElementById("flip-cam-btn");
       const loader = document.getElementById("loader");
       const resultCard = document.getElementById("result-card");
       const errorMsg = document.getElementById("error-msg");
@@ -420,8 +517,18 @@
       const closeModalBtn = document.getElementById("close-modal-btn");
       const ctx = canvas.getContext("2d");
 
+      const ASCII_RAMPS = {
+        standard: " .:-=+*#%@",
+        detailed: " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
+        blocks: " \u2591\u2592\u2593\u2588",
+      };
+
       let selectedDataUrl = null;
       let animFrameId = null;
+      let cameraStream = null;
+      let cameraVideo = null;
+      let cameraFacing = "user";
+      let isCameraActive = false;
       let lastLogicalW = 0;
       let lastLogicalH = 0;
 
@@ -434,7 +541,7 @@
         const padX = isMobile ? 28 : 64;
         const padY = isMobile ? 42 : 72;
         const availW = Math.max(120, vw - padX);
-        const availH = Math.max(120, vh - wishH - padY - 28);
+        const availH = Math.max(120, vh - wishH - padY - 64);
         const scale = Math.min(availW / lastLogicalW, availH / lastLogicalH);
         const targetW = Math.max(1, Math.floor(lastLogicalW * scale));
         const targetH = Math.max(1, Math.floor(lastLogicalH * scale));
@@ -476,6 +583,7 @@
       });
 
       function handleFile(file) {
+        stopCamera();
         const isImageExt = /\.(png|jpe?g|webp|gif|bmp|avif|ico|svg)$/i.test(file ? file.name : "");
         if (!file || (!file.type.startsWith("image/") && !isImageExt)) {
           errorMsg.textContent = "Please select a valid image file (JPG, PNG, WEBP, GIF, or BMP).";
@@ -500,7 +608,130 @@
           tctx.drawImage(img, 0, 0, tmp.width, tmp.height);
           selectedDataUrl = tmp.toDataURL("image/jpeg", 0.85);
           generateBtn.disabled = false;
-          processImage();
+          const capturePngBtn = document.getElementById("capture-png-btn");
+      const captureGifBtn = document.getElementById("capture-gif-btn");
+      const gifBtnLabel = document.getElementById("gif-btn-label");
+      const exportOverlay = document.getElementById("export-overlay");
+      const exportStatus = document.getElementById("export-status");
+
+      function showExportLoader(msg) {
+        exportStatus.textContent = msg;
+        exportOverlay.classList.add("active");
+      }
+
+      function hideExportLoader() {
+        exportOverlay.classList.remove("active");
+      }
+
+      function renderCardSnapshot(maxWidth) {
+        const artW = canvas.width;
+        const artH = canvas.height;
+        if (!artW || !artH) return null;
+
+        const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
+        const drawArtW = Math.round(artW * scale);
+        const drawArtH = Math.round(artH * scale);
+
+        const wishLines = (wishOutput.textContent || "").split("\n");
+        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
+        const wishLineH = Math.round(wishFontSize * 1.28);
+        const pad = Math.max(16, Math.round(drawArtW * 0.025));
+        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
+        const wishBlockH = wishLines.length * wishLineH;
+
+        const out = document.createElement("canvas");
+        out.width = drawArtW + pad * 2;
+        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        const octx = out.getContext("2d");
+
+        octx.fillStyle = "#3c4b5a";
+        octx.fillRect(0, 0, out.width, out.height);
+
+        octx.strokeStyle = "rgba(212, 228, 247, 0.28)";
+        octx.lineWidth = 2;
+        octx.strokeRect(1, 1, out.width - 2, out.height - 2);
+
+        octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
+
+        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
+        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        octx.textAlign = "center";
+        octx.textBaseline = "top";
+        const startY = pad + drawArtH + wishTopGap;
+        for (let i = 0; i < wishLines.length; i++) {
+          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
+        }
+        return out;
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      capturePngBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        capturePngBtn.disabled = true;
+        captureGifBtn.disabled = true;
+        showExportLoader("Exporting PNG...");
+        try {
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
+          const snap = renderCardSnapshot(null);
+          if (!snap) return;
+          const blob = await new Promise((resolve) => snap.toBlob(resolve, "image/png"));
+          if (blob) triggerDownload(blob, "christmas-ascii-card.png");
+        } finally {
+          hideExportLoader();
+          capturePngBtn.disabled = false;
+          captureGifBtn.disabled = false;
+        }
+      });
+
+      captureGifBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        captureGifBtn.disabled = true;
+        capturePngBtn.disabled = true;
+        try {
+          const frames = [];
+          const totalFrames = 14;
+          for (let i = 0; i < totalFrames; i++) {
+            const label = "Recording GIF (" + (i + 1) + "/" + totalFrames + ")...";
+            gifBtnLabel.textContent = (i + 1) + "/" + totalFrames;
+            showExportLoader(label);
+            const snap = renderCardSnapshot(840);
+            if (snap) frames.push(snap.toDataURL("image/png"));
+            await new Promise((r) => setTimeout(r, 75));
+          }
+          gifBtnLabel.textContent = "Saving...";
+          showExportLoader("Encoding high-quality GIF...");
+          const resp = await fetch("/api/export-gif", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ frames, duration_ms: 85 }),
+          });
+          if (!resp.ok) {
+            throw new Error("GIF export failed.");
+          }
+          const blob = await resp.blob();
+          triggerDownload(blob, "christmas-ascii-card.gif");
+        } catch (err) {
+          errorMsg.textContent = err.message;
+          openFormModal();
+        } finally {
+          hideExportLoader();
+          gifBtnLabel.textContent = "GIF";
+          captureGifBtn.disabled = false;
+          capturePngBtn.disabled = false;
+        }
+      });
+
+      processImage();
         };
         img.onerror = function () {
           URL.revokeObjectURL(objectUrl);
@@ -508,7 +739,130 @@
           reader.onload = function (e) {
             selectedDataUrl = e.target.result;
             generateBtn.disabled = false;
-            processImage();
+            const capturePngBtn = document.getElementById("capture-png-btn");
+      const captureGifBtn = document.getElementById("capture-gif-btn");
+      const gifBtnLabel = document.getElementById("gif-btn-label");
+      const exportOverlay = document.getElementById("export-overlay");
+      const exportStatus = document.getElementById("export-status");
+
+      function showExportLoader(msg) {
+        exportStatus.textContent = msg;
+        exportOverlay.classList.add("active");
+      }
+
+      function hideExportLoader() {
+        exportOverlay.classList.remove("active");
+      }
+
+      function renderCardSnapshot(maxWidth) {
+        const artW = canvas.width;
+        const artH = canvas.height;
+        if (!artW || !artH) return null;
+
+        const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
+        const drawArtW = Math.round(artW * scale);
+        const drawArtH = Math.round(artH * scale);
+
+        const wishLines = (wishOutput.textContent || "").split("\n");
+        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
+        const wishLineH = Math.round(wishFontSize * 1.28);
+        const pad = Math.max(16, Math.round(drawArtW * 0.025));
+        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
+        const wishBlockH = wishLines.length * wishLineH;
+
+        const out = document.createElement("canvas");
+        out.width = drawArtW + pad * 2;
+        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        const octx = out.getContext("2d");
+
+        octx.fillStyle = "#3c4b5a";
+        octx.fillRect(0, 0, out.width, out.height);
+
+        octx.strokeStyle = "rgba(212, 228, 247, 0.28)";
+        octx.lineWidth = 2;
+        octx.strokeRect(1, 1, out.width - 2, out.height - 2);
+
+        octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
+
+        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
+        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        octx.textAlign = "center";
+        octx.textBaseline = "top";
+        const startY = pad + drawArtH + wishTopGap;
+        for (let i = 0; i < wishLines.length; i++) {
+          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
+        }
+        return out;
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      capturePngBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        capturePngBtn.disabled = true;
+        captureGifBtn.disabled = true;
+        showExportLoader("Exporting PNG...");
+        try {
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
+          const snap = renderCardSnapshot(null);
+          if (!snap) return;
+          const blob = await new Promise((resolve) => snap.toBlob(resolve, "image/png"));
+          if (blob) triggerDownload(blob, "christmas-ascii-card.png");
+        } finally {
+          hideExportLoader();
+          capturePngBtn.disabled = false;
+          captureGifBtn.disabled = false;
+        }
+      });
+
+      captureGifBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        captureGifBtn.disabled = true;
+        capturePngBtn.disabled = true;
+        try {
+          const frames = [];
+          const totalFrames = 14;
+          for (let i = 0; i < totalFrames; i++) {
+            const label = "Recording GIF (" + (i + 1) + "/" + totalFrames + ")...";
+            gifBtnLabel.textContent = (i + 1) + "/" + totalFrames;
+            showExportLoader(label);
+            const snap = renderCardSnapshot(840);
+            if (snap) frames.push(snap.toDataURL("image/png"));
+            await new Promise((r) => setTimeout(r, 75));
+          }
+          gifBtnLabel.textContent = "Saving...";
+          showExportLoader("Encoding high-quality GIF...");
+          const resp = await fetch("/api/export-gif", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ frames, duration_ms: 85 }),
+          });
+          if (!resp.ok) {
+            throw new Error("GIF export failed.");
+          }
+          const blob = await resp.blob();
+          triggerDownload(blob, "christmas-ascii-card.gif");
+        } catch (err) {
+          errorMsg.textContent = err.message;
+          openFormModal();
+        } finally {
+          hideExportLoader();
+          gifBtnLabel.textContent = "GIF";
+          captureGifBtn.disabled = false;
+          capturePngBtn.disabled = false;
+        }
+      });
+
+      processImage();
           };
           reader.onerror = function () {
             errorMsg.textContent = "Could not read the selected image.";
@@ -533,7 +887,499 @@
         if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
       });
 
-      generateBtn.addEventListener("click", processImage);
+      generateBtn.addEventListener("click", () => {
+        stopCamera();
+        const capturePngBtn = document.getElementById("capture-png-btn");
+      const captureGifBtn = document.getElementById("capture-gif-btn");
+      const gifBtnLabel = document.getElementById("gif-btn-label");
+      const exportOverlay = document.getElementById("export-overlay");
+      const exportStatus = document.getElementById("export-status");
+
+      function showExportLoader(msg) {
+        exportStatus.textContent = msg;
+        exportOverlay.classList.add("active");
+      }
+
+      function hideExportLoader() {
+        exportOverlay.classList.remove("active");
+      }
+
+      function renderCardSnapshot(maxWidth) {
+        const artW = canvas.width;
+        const artH = canvas.height;
+        if (!artW || !artH) return null;
+
+        const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
+        const drawArtW = Math.round(artW * scale);
+        const drawArtH = Math.round(artH * scale);
+
+        const wishLines = (wishOutput.textContent || "").split("\n");
+        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
+        const wishLineH = Math.round(wishFontSize * 1.28);
+        const pad = Math.max(16, Math.round(drawArtW * 0.025));
+        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
+        const wishBlockH = wishLines.length * wishLineH;
+
+        const out = document.createElement("canvas");
+        out.width = drawArtW + pad * 2;
+        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        const octx = out.getContext("2d");
+
+        octx.fillStyle = "#3c4b5a";
+        octx.fillRect(0, 0, out.width, out.height);
+
+        octx.strokeStyle = "rgba(212, 228, 247, 0.28)";
+        octx.lineWidth = 2;
+        octx.strokeRect(1, 1, out.width - 2, out.height - 2);
+
+        octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
+
+        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
+        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        octx.textAlign = "center";
+        octx.textBaseline = "top";
+        const startY = pad + drawArtH + wishTopGap;
+        for (let i = 0; i < wishLines.length; i++) {
+          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
+        }
+        return out;
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      capturePngBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        capturePngBtn.disabled = true;
+        captureGifBtn.disabled = true;
+        showExportLoader("Exporting PNG...");
+        try {
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
+          const snap = renderCardSnapshot(null);
+          if (!snap) return;
+          const blob = await new Promise((resolve) => snap.toBlob(resolve, "image/png"));
+          if (blob) triggerDownload(blob, "christmas-ascii-card.png");
+        } finally {
+          hideExportLoader();
+          capturePngBtn.disabled = false;
+          captureGifBtn.disabled = false;
+        }
+      });
+
+      captureGifBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        captureGifBtn.disabled = true;
+        capturePngBtn.disabled = true;
+        try {
+          const frames = [];
+          const totalFrames = 14;
+          for (let i = 0; i < totalFrames; i++) {
+            const label = "Recording GIF (" + (i + 1) + "/" + totalFrames + ")...";
+            gifBtnLabel.textContent = (i + 1) + "/" + totalFrames;
+            showExportLoader(label);
+            const snap = renderCardSnapshot(840);
+            if (snap) frames.push(snap.toDataURL("image/png"));
+            await new Promise((r) => setTimeout(r, 75));
+          }
+          gifBtnLabel.textContent = "Saving...";
+          showExportLoader("Encoding high-quality GIF...");
+          const resp = await fetch("/api/export-gif", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ frames, duration_ms: 85 }),
+          });
+          if (!resp.ok) {
+            throw new Error("GIF export failed.");
+          }
+          const blob = await resp.blob();
+          triggerDownload(blob, "christmas-ascii-card.gif");
+        } catch (err) {
+          errorMsg.textContent = err.message;
+          openFormModal();
+        } finally {
+          hideExportLoader();
+          gifBtnLabel.textContent = "GIF";
+          captureGifBtn.disabled = false;
+          capturePngBtn.disabled = false;
+        }
+      });
+
+      processImage();
+      });
+
+      cameraBtn.addEventListener("click", () => {
+        if (isCameraActive) {
+          stopCamera();
+          const capturePngBtn = document.getElementById("capture-png-btn");
+      const captureGifBtn = document.getElementById("capture-gif-btn");
+      const gifBtnLabel = document.getElementById("gif-btn-label");
+      const exportOverlay = document.getElementById("export-overlay");
+      const exportStatus = document.getElementById("export-status");
+
+      function showExportLoader(msg) {
+        exportStatus.textContent = msg;
+        exportOverlay.classList.add("active");
+      }
+
+      function hideExportLoader() {
+        exportOverlay.classList.remove("active");
+      }
+
+      function renderCardSnapshot(maxWidth) {
+        const artW = canvas.width;
+        const artH = canvas.height;
+        if (!artW || !artH) return null;
+
+        const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
+        const drawArtW = Math.round(artW * scale);
+        const drawArtH = Math.round(artH * scale);
+
+        const wishLines = (wishOutput.textContent || "").split("\n");
+        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
+        const wishLineH = Math.round(wishFontSize * 1.28);
+        const pad = Math.max(16, Math.round(drawArtW * 0.025));
+        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
+        const wishBlockH = wishLines.length * wishLineH;
+
+        const out = document.createElement("canvas");
+        out.width = drawArtW + pad * 2;
+        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        const octx = out.getContext("2d");
+
+        octx.fillStyle = "#3c4b5a";
+        octx.fillRect(0, 0, out.width, out.height);
+
+        octx.strokeStyle = "rgba(212, 228, 247, 0.28)";
+        octx.lineWidth = 2;
+        octx.strokeRect(1, 1, out.width - 2, out.height - 2);
+
+        octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
+
+        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
+        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        octx.textAlign = "center";
+        octx.textBaseline = "top";
+        const startY = pad + drawArtH + wishTopGap;
+        for (let i = 0; i < wishLines.length; i++) {
+          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
+        }
+        return out;
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      capturePngBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        capturePngBtn.disabled = true;
+        captureGifBtn.disabled = true;
+        showExportLoader("Exporting PNG...");
+        try {
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
+          const snap = renderCardSnapshot(null);
+          if (!snap) return;
+          const blob = await new Promise((resolve) => snap.toBlob(resolve, "image/png"));
+          if (blob) triggerDownload(blob, "christmas-ascii-card.png");
+        } finally {
+          hideExportLoader();
+          capturePngBtn.disabled = false;
+          captureGifBtn.disabled = false;
+        }
+      });
+
+      captureGifBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        captureGifBtn.disabled = true;
+        capturePngBtn.disabled = true;
+        try {
+          const frames = [];
+          const totalFrames = 14;
+          for (let i = 0; i < totalFrames; i++) {
+            const label = "Recording GIF (" + (i + 1) + "/" + totalFrames + ")...";
+            gifBtnLabel.textContent = (i + 1) + "/" + totalFrames;
+            showExportLoader(label);
+            const snap = renderCardSnapshot(840);
+            if (snap) frames.push(snap.toDataURL("image/png"));
+            await new Promise((r) => setTimeout(r, 75));
+          }
+          gifBtnLabel.textContent = "Saving...";
+          showExportLoader("Encoding high-quality GIF...");
+          const resp = await fetch("/api/export-gif", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ frames, duration_ms: 85 }),
+          });
+          if (!resp.ok) {
+            throw new Error("GIF export failed.");
+          }
+          const blob = await resp.blob();
+          triggerDownload(blob, "christmas-ascii-card.gif");
+        } catch (err) {
+          errorMsg.textContent = err.message;
+          openFormModal();
+        } finally {
+          hideExportLoader();
+          gifBtnLabel.textContent = "GIF";
+          captureGifBtn.disabled = false;
+          capturePngBtn.disabled = false;
+        }
+      });
+
+      processImage();
+        } else {
+          startCamera();
+        }
+      });
+
+      flipCamBtn.addEventListener("click", () => {
+        cameraFacing = cameraFacing === "user" ? "environment" : "user";
+        if (isCameraActive) {
+          startCamera();
+        }
+      });
+
+      function stopCamera() {
+        isCameraActive = false;
+        if (animFrameId !== null) {
+          cancelAnimationFrame(animFrameId);
+          animFrameId = null;
+        }
+        if (cameraStream) {
+          cameraStream.getTracks().forEach((t) => t.stop());
+          cameraStream = null;
+        }
+        if (cameraVideo) {
+          cameraVideo.srcObject = null;
+          cameraVideo = null;
+        }
+        cameraBtn.textContent = "Live Camera";
+        cameraBtn.classList.remove("active");
+        flipCamBtn.classList.remove("visible");
+      }
+
+      function buildClientWishText() {
+        const wish = (document.getElementById("wish-input").value || "").trim() || {{DEFAULT_WISH_JSON}};
+        const to = (document.getElementById("to-input").value || "").trim();
+        const from = (document.getElementById("from-input").value || "").trim();
+        const boxW = 42;
+        const lines = [];
+        if (to) {
+          lines.push("Dear " + to + ",");
+          lines.push("");
+        }
+        const words = wish.split(/\s+/);
+        let cur = words[0] || "";
+        for (let i = 1; i < words.length; i++) {
+          if (cur.length + 1 + words[i].length <= boxW - 2) {
+            cur += " " + words[i];
+          } else {
+            lines.push(cur);
+            cur = words[i];
+          }
+        }
+        if (cur) lines.push(cur);
+        if (from) {
+          lines.push("");
+          lines.push("With warm wishes, " + from);
+        }
+        const header = "* ~ * ~ * MERRY CHRISTMAS * ~ * ~ *";
+        const width = Math.max(boxW, header.length + 2, ...lines.map((l) => l.length + 2));
+        const horiz = "=".repeat(width);
+        const padCenter = (s) => {
+          const left = Math.max(0, Math.floor((width - s.length) / 2));
+          const right = Math.max(0, width - s.length - left);
+          return " ".repeat(left) + s + " ".repeat(right);
+        };
+        const out = [
+          "+" + horiz + "+",
+          "|" + padCenter(header) + "|",
+          "|" + "-".repeat(width) + "|",
+        ];
+        for (const l of lines) out.push("|" + padCenter(l) + "|");
+        out.push("|" + padCenter("* ~ * ~ * ~ * ~ * ~ * ~ * ~ * ~ * ~ *".slice(0, width)) + "|");
+        out.push("+" + horiz + "+");
+        return out.join("\n");
+      }
+
+      async function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          errorMsg.textContent = "Live camera requires HTTPS or localhost and a modern browser.";
+          openFormModal();
+          return;
+        }
+        stopCamera();
+        errorMsg.textContent = "";
+        modalBackdrop.classList.remove("open");
+        resultCard.classList.remove("active");
+        loader.classList.add("active");
+
+        try {
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: cameraFacing,
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+            },
+            audio: false,
+          });
+
+          cameraVideo = document.createElement("video");
+          cameraVideo.setAttribute("playsinline", "");
+          cameraVideo.muted = true;
+          cameraVideo.srcObject = cameraStream;
+          await cameraVideo.play();
+
+          isCameraActive = true;
+          cameraBtn.textContent = "Stop Camera";
+          cameraBtn.classList.add("active");
+          flipCamBtn.classList.add("visible");
+
+          wishOutput.textContent = buildClientWishText();
+          loader.classList.remove("active");
+          resultCard.classList.add("active");
+          collapseFormToGear();
+          runLiveCameraAscii();
+        } catch (err) {
+          stopCamera();
+          loader.classList.remove("active");
+          errorMsg.textContent = "Camera access failed: " + (err.message || "Permission denied.");
+          openFormModal();
+        }
+      }
+
+      function runLiveCameraAscii() {
+        if (!isCameraActive || !cameraVideo) return;
+
+        const vw = cameraVideo.videoWidth || 640;
+        const vh = cameraVideo.videoHeight || 480;
+        const requestedW = parseInt(document.getElementById("width-input").value, 10) || 140;
+        const cols = Math.max(40, Math.min(requestedW, 150));
+        const rows = Math.max(1, Math.round((vh / vw) * cols * 0.55));
+
+        const sampleCanvas = document.createElement("canvas");
+        sampleCanvas.width = cols;
+        sampleCanvas.height = rows;
+        const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+
+        const fontSize = 11;
+        const fontSpec = fontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        ctx.font = fontSpec;
+        const charW = Math.max(6, ctx.measureText("M").width);
+        const lineH = charW / 0.55;
+        const pad = 8;
+        const logicalW = Math.ceil(cols * charW + pad * 2);
+        const logicalH = Math.ceil(rows * lineH + pad * 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        lastLogicalW = logicalW;
+        lastLogicalH = logicalH;
+        canvas.width = logicalW * dpr;
+        canvas.height = logicalH * dpr;
+        fitCanvasToViewport();
+
+        const total = cols * rows;
+        const prevLum = new Float32Array(total);
+        const offX = new Float32Array(total);
+        const offY = new Float32Array(total);
+        const velX = new Float32Array(total);
+        const velY = new Float32Array(total);
+        const fgColor = {{DEFAULT_WEB_FG_JSON}};
+
+        function renderVideoFrame(now) {
+          if (!isCameraActive || !cameraVideo) return;
+          if (cameraVideo.readyState < 2) {
+            animFrameId = requestAnimationFrame(renderVideoFrame);
+            return;
+          }
+
+          sampleCtx.save();
+          if (cameraFacing === "user") {
+            sampleCtx.translate(cols, 0);
+            sampleCtx.scale(-1, 1);
+          }
+          sampleCtx.drawImage(cameraVideo, 0, 0, cols, rows);
+          sampleCtx.restore();
+
+          const data = sampleCtx.getImageData(0, 0, cols, rows).data;
+          const rampName = document.getElementById("ramp-input").value;
+          const ramp = ASCII_RAMPS[rampName] || ASCII_RAMPS.detailed;
+          const rampLen = ramp.length - 1;
+          const useColor = document.getElementById("color-input").checked;
+          const invert = document.getElementById("invert-input").checked;
+          const animate = document.getElementById("animate-input").checked;
+          const t = now * 0.004;
+
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, logicalW, logicalH);
+          ctx.font = fontSpec;
+          ctx.textBaseline = "top";
+          if (!useColor) ctx.fillStyle = fgColor;
+
+          for (let y = 0; y < rows; y++) {
+            const by = pad + y * lineH;
+            const rowBase = y * cols;
+            for (let x = 0; x < cols; x++) {
+              const idx = rowBase + x;
+              const p = idx * 4;
+              const r = data[p];
+              const g = data[p + 1];
+              const b = data[p + 2];
+
+              let lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              const contrasted = Math.max(0, Math.min(255, (lum - 128) * 1.25 + 128));
+              const mapped = invert ? 255 - contrasted : contrasted;
+              const ch = ramp[(mapped / 255 * rampLen) | 0];
+
+              if (animate) {
+                const delta = contrasted - prevLum[idx];
+                const absDelta = delta < 0 ? -delta : delta;
+                if (absDelta > 16) {
+                  const push = Math.min(4.5, absDelta * 0.06);
+                  velX[idx] += (delta > 0 ? 1 : -1) * push * (Math.random() - 0.2);
+                  velY[idx] += (Math.random() - 0.5) * push * 1.4;
+                }
+                velX[idx] *= 0.72;
+                velY[idx] *= 0.72;
+                offX[idx] = offX[idx] * 0.78 + velX[idx];
+                offY[idx] = offY[idx] * 0.78 + velY[idx];
+              } else {
+                offX[idx] = 0;
+                offY[idx] = 0;
+              }
+              prevLum[idx] = contrasted;
+
+              if (ch === " ") continue;
+
+              if (useColor) {
+                ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
+              }
+              const jitterX = animate ? Math.sin(t + idx * 0.37) * 0.45 : 0;
+              const jitterY = animate ? Math.cos(t + idx * 0.53) * 0.45 : 0;
+              ctx.fillText(ch, pad + x * charW + offX[idx] + jitterX, by + offY[idx] + jitterY);
+            }
+          }
+
+          animFrameId = requestAnimationFrame(renderVideoFrame);
+        }
+
+        animFrameId = requestAnimationFrame(renderVideoFrame);
+      }
 
       async function processImage() {
         errorMsg.textContent = "";
@@ -653,6 +1499,129 @@
 
         animFrameId = requestAnimationFrame(drawFrame);
       }
+
+      const capturePngBtn = document.getElementById("capture-png-btn");
+      const captureGifBtn = document.getElementById("capture-gif-btn");
+      const gifBtnLabel = document.getElementById("gif-btn-label");
+      const exportOverlay = document.getElementById("export-overlay");
+      const exportStatus = document.getElementById("export-status");
+
+      function showExportLoader(msg) {
+        exportStatus.textContent = msg;
+        exportOverlay.classList.add("active");
+      }
+
+      function hideExportLoader() {
+        exportOverlay.classList.remove("active");
+      }
+
+      function renderCardSnapshot(maxWidth) {
+        const artW = canvas.width;
+        const artH = canvas.height;
+        if (!artW || !artH) return null;
+
+        const scale = maxWidth ? Math.min(1, maxWidth / artW) : 1;
+        const drawArtW = Math.round(artW * scale);
+        const drawArtH = Math.round(artH * scale);
+
+        const wishLines = (wishOutput.textContent || "").split("\n");
+        const wishFontSize = Math.max(12, Math.round(drawArtW * 0.015));
+        const wishLineH = Math.round(wishFontSize * 1.28);
+        const pad = Math.max(16, Math.round(drawArtW * 0.025));
+        const wishTopGap = Math.max(12, Math.round(wishFontSize * 0.9));
+        const wishBlockH = wishLines.length * wishLineH;
+
+        const out = document.createElement("canvas");
+        out.width = drawArtW + pad * 2;
+        out.height = drawArtH + pad * 2 + wishTopGap + wishBlockH;
+        const octx = out.getContext("2d");
+
+        octx.fillStyle = "#3c4b5a";
+        octx.fillRect(0, 0, out.width, out.height);
+
+        octx.strokeStyle = "rgba(212, 228, 247, 0.28)";
+        octx.lineWidth = 2;
+        octx.strokeRect(1, 1, out.width - 2, out.height - 2);
+
+        octx.drawImage(canvas, pad, pad, drawArtW, drawArtH);
+
+        octx.fillStyle = {{DEFAULT_WEB_FG_JSON}};
+        octx.font = wishFontSize + 'px "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace';
+        octx.textAlign = "center";
+        octx.textBaseline = "top";
+        const startY = pad + drawArtH + wishTopGap;
+        for (let i = 0; i < wishLines.length; i++) {
+          octx.fillText(wishLines[i], out.width / 2, startY + i * wishLineH);
+        }
+        return out;
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      capturePngBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        capturePngBtn.disabled = true;
+        captureGifBtn.disabled = true;
+        showExportLoader("Exporting PNG...");
+        try {
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
+          const snap = renderCardSnapshot(null);
+          if (!snap) return;
+          const blob = await new Promise((resolve) => snap.toBlob(resolve, "image/png"));
+          if (blob) triggerDownload(blob, "christmas-ascii-card.png");
+        } finally {
+          hideExportLoader();
+          capturePngBtn.disabled = false;
+          captureGifBtn.disabled = false;
+        }
+      });
+
+      captureGifBtn.addEventListener("click", async () => {
+        if (!canvas.width || !canvas.height) return;
+        captureGifBtn.disabled = true;
+        capturePngBtn.disabled = true;
+        try {
+          const frames = [];
+          const totalFrames = 14;
+          for (let i = 0; i < totalFrames; i++) {
+            const label = "Recording GIF (" + (i + 1) + "/" + totalFrames + ")...";
+            gifBtnLabel.textContent = (i + 1) + "/" + totalFrames;
+            showExportLoader(label);
+            const snap = renderCardSnapshot(840);
+            if (snap) frames.push(snap.toDataURL("image/png"));
+            await new Promise((r) => setTimeout(r, 75));
+          }
+          gifBtnLabel.textContent = "Saving...";
+          showExportLoader("Encoding high-quality GIF...");
+          const resp = await fetch("/api/export-gif", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ frames, duration_ms: 85 }),
+          });
+          if (!resp.ok) {
+            throw new Error("GIF export failed.");
+          }
+          const blob = await resp.blob();
+          triggerDownload(blob, "christmas-ascii-card.gif");
+        } catch (err) {
+          errorMsg.textContent = err.message;
+          openFormModal();
+        } finally {
+          hideExportLoader();
+          gifBtnLabel.textContent = "GIF";
+          captureGifBtn.disabled = false;
+          capturePngBtn.disabled = false;
+        }
+      });
 
       processImage();
 

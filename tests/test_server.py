@@ -39,6 +39,10 @@ class TestAsciiWebServer(unittest.TestCase):
         self.assertIn("spinner", html)
         self.assertIn("gear-btn", html)
         self.assertIn("modal-backdrop", html)
+        self.assertIn("camera-btn", html)
+        self.assertIn("getUserMedia", html)
+        self.assertIn("capture-png-btn", html)
+        self.assertIn("capture-gif-btn", html)
         self.assertIn("/api/render", html)
 
     def test_post_render_returns_ascii_lines_and_wish(self):
@@ -103,6 +107,26 @@ class TestAsciiWebServer(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 400)
         err_body = json.loads(ctx.exception.read().decode("utf-8"))
         self.assertIn("Unsupported or corrupted image file", err_body["error"])
+
+    def test_post_export_gif_returns_valid_gif(self):
+        frames = []
+        for color in ((200, 40, 40), (40, 180, 80)):
+            img = Image.new("RGB", (32, 24), color)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            frames.append("data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii"))
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/export-gif",
+            data=json.dumps({"frames": frames, "duration_ms": 90}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.opener.open(req) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Content-Type"), "image/gif")
+            gif_data = resp.read()
+        self.assertTrue(gif_data.startswith(b"GIF89a") or gif_data.startswith(b"GIF87a"))
 
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@ def load_index_html() -> str:
         .replace("{{DEFAULT_WEB_FG}}", DEFAULT_WEB_FG)
         .replace("{{DEFAULT_WEB_FG_JSON}}", json.dumps(DEFAULT_WEB_FG))
         .replace("{{DEFAULT_WISH_ATTR}}", html.escape(DEFAULT_WISH, quote=True))
+        .replace("{{DEFAULT_WISH_JSON}}", json.dumps(DEFAULT_WISH))
     )
 
 
@@ -119,6 +120,30 @@ def render_payload(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def build_gif_bytes(frames_b64: list[str], duration_ms: int = 85) -> bytes:
+    """Encode a list of base64 image frames into an optimized animated GIF."""
+    if not frames_b64:
+        raise ValueError("No frames provided for GIF export.")
+
+    pil_frames: list[Image.Image] = []
+    for frame_data in frames_b64[:24]:
+        img = decode_base64_image(frame_data).convert("RGB")
+        pil_frames.append(img.quantize(colors=256, method=Image.Quantize.MEDIANCUT))
+        img.close()
+
+    out = io.BytesIO()
+    pil_frames[0].save(
+        out,
+        format="GIF",
+        save_all=True,
+        append_images=pil_frames[1:],
+        duration=max(40, min(int(duration_ms), 500)),
+        loop=0,
+        optimize=True,
+    )
+    return out.getvalue()
+
+
 class AsciiWebHandler(BaseHTTPRequestHandler):
     """HTTP request handler for the Christmas ASCII web app."""
 
@@ -147,18 +172,36 @@ class AsciiWebHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
     def do_POST(self) -> None:
-        if self.path != "/api/render":
-            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+        if self.path == "/api/render":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw_body = self.rfile.read(length)
+                payload = json.loads(raw_body.decode("utf-8"))
+                result = render_payload(payload)
+                self._send_json(HTTPStatus.OK, result)
+            except Exception as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw_body = self.rfile.read(length)
-            payload = json.loads(raw_body.decode("utf-8"))
-            result = render_payload(payload)
-            self._send_json(HTTPStatus.OK, result)
-        except Exception as exc:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        if self.path == "/api/export-gif":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw_body = self.rfile.read(length)
+                payload = json.loads(raw_body.decode("utf-8"))
+                gif_bytes = build_gif_bytes(
+                    frames_b64=payload.get("frames", []),
+                    duration_ms=payload.get("duration_ms", 85),
+                )
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "image/gif")
+                self.send_header("Content-Length", str(len(gif_bytes)))
+                self.end_headers()
+                self.wfile.write(gif_bytes)
+            except Exception as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
     def log_message(self, format: str, *args: Any) -> None:
         """Keep server logs concise."""
