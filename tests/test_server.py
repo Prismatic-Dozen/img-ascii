@@ -87,6 +87,8 @@ class TestAsciiWebServer(unittest.TestCase):
         self.assertIn("lines", data)
         self.assertGreater(len(data["lines"]), 0)
         self.assertEqual(len(data["lines"][0]), 220)
+        self.assertIsNotNone(data["colorRows"])
+        self.assertEqual(len(data["colorRows"]), len(data["lines"]))
 
 
 if __name__ == "__main__":
